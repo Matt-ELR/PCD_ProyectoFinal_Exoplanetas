@@ -3,7 +3,7 @@
     "path": "~/IPN/Semestre 3/ProgramacionCD/ProyectoFinal/02_limpieza.R",
     "project_path": "02_limpieza.R",
     "type": "r_source",
-    "hash": "0",
+    "hash": "3411042703",
     "contents": "",
     "dirty": false,
     "created": 1796419290822.0,
@@ -12,15 +12,15 @@
     "properties": {
         "source_window_id": "",
         "Source": "Source",
-        "cursorPosition": "9,63",
-        "scrollLine": "0"
+        "cursorPosition": "364,0",
+        "scrollLine": "322"
     },
     "folds": "",
-    "lastKnownWriteTime": 1796419311,
+    "lastKnownWriteTime": 1796421839,
     "encoding": "UTF-8",
     "collab_server": "",
     "source_window": "",
-    "last_content_update": 1796419311788,
+    "last_content_update": 1796421839895,
     "read_only": false,
     "read_only_alternatives": []
 }

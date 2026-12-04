@@ -2,7 +2,7 @@
 # ============================================================
 # PROYECTO FINAL: RELACION MASA-RADIO DE EXOPLANETAS
 # Archivo: 01_obtencion.R
-# Descripcion: Obtencion de datos desde NASA Exoplanet Archive
+# Descripcion: Obtencion de datos y sus incertidumbres
 # Fuente: NASA Exoplanet Archive - PSCompPars
 # ============================================================
 
@@ -13,7 +13,6 @@ directorio_proyecto <- "."
 directorio_datos <- file.path(directorio_proyecto, "datos")
 directorio_resultados <- file.path(directorio_proyecto, "resultados")
 
-# Crear carpetas si no existen
 if (!dir.exists(directorio_datos)) {
   dir.create(directorio_datos, recursive = TRUE)
 }
@@ -39,10 +38,8 @@ library(httr2)
 
 # 3. CONSULTA A NASA EXOPLANET ARCHIVE -------------------------
 
-# Direccion del servicio TAP de NASA
 url_nasa <- "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 
-# Consulta ADQL: seleccionar las variables del proyecto
 consulta <- paste(
   "SELECT",
   "pl_name,",
@@ -50,8 +47,14 @@ consulta <- paste(
   "pl_orbper,",
   "pl_orbsmax,",
   "pl_rade,",
+  "pl_radeerr1,",
+  "pl_radeerr2,",
+  "pl_radelim,",
   "pl_radj,",
   "pl_bmasse,",
+  "pl_bmasseerr1,",
+  "pl_bmasseerr2,",
+  "pl_bmasselim,",
   "pl_bmassj,",
   "pl_bmassprov,",
   "pl_dens,",
@@ -64,7 +67,6 @@ cat("\n========================================\n")
 cat("CONSULTANDO NASA EXOPLANET ARCHIVE\n")
 cat("========================================\n")
 
-# Construir y ejecutar la solicitud
 respuesta <- request(url_nasa) |>
   req_url_query(
     query = consulta,
@@ -72,10 +74,8 @@ respuesta <- request(url_nasa) |>
   ) |>
   req_perform()
 
-# Verificar respuesta del servidor
 resp_check_status(respuesta)
 
-# Extraer contenido CSV
 contenido_csv <- resp_body_string(respuesta)
 
 if (nchar(contenido_csv) == 0) {
@@ -91,15 +91,20 @@ exoplanetas_original <- read_csv(
   show_col_types = FALSE
 )
 
-# Verificar columnas esperadas
 columnas_esperadas <- c(
   "pl_name",
   "hostname",
   "pl_orbper",
   "pl_orbsmax",
   "pl_rade",
+  "pl_radeerr1",
+  "pl_radeerr2",
+  "pl_radelim",
   "pl_radj",
   "pl_bmasse",
+  "pl_bmasseerr1",
+  "pl_bmasseerr2",
+  "pl_bmasselim",
   "pl_bmassj",
   "pl_bmassprov",
   "pl_dens",
@@ -125,23 +130,34 @@ cat("\nIMPORTACION COMPLETADA CORRECTAMENTE\n")
 
 # 5. INFORMACION GENERAL --------------------------------------
 
-numero_registros <- nrow(exoplanetas_original)
-numero_variables <- ncol(exoplanetas_original)
-
 cat("\n========================================\n")
 cat("INFORMACION GENERAL\n")
 cat("========================================\n")
 
 cat("Fuente: NASA Exoplanet Archive\n")
 cat("Tabla: PSCompPars\n")
-cat("Registros:", numero_registros, "\n")
-cat("Variables:", numero_variables, "\n")
+cat("Registros:", nrow(exoplanetas_original), "\n")
+cat("Variables:", ncol(exoplanetas_original), "\n")
 
 
-# 6. ESTRUCTURA DE LOS DATOS ----------------------------------
+# 6. REVISION DE INCERTIDUMBRES --------------------------------
 
-cat("\nESTRUCTURA DEL CONJUNTO DE DATOS\n")
-str(exoplanetas_original)
+variables_incertidumbre <- c(
+  "pl_bmasseerr1",
+  "pl_bmasseerr2",
+  "pl_radeerr1",
+  "pl_radeerr2"
+)
+
+cat("\nVALORES FALTANTES EN INCERTIDUMBRES\n")
+
+for (variable in variables_incertidumbre) {
+  cat(
+    variable, ":",
+    sum(is.na(exoplanetas_original[[variable]])),
+    "\n"
+  )
+}
 
 cat("\nPRIMERAS 10 OBSERVACIONES\n")
 print(head(exoplanetas_original, 10))
@@ -164,7 +180,7 @@ write_csv(
 
 cat("\n========================================\n")
 cat("PROCESO FINALIZADO CORRECTAMENTE\n")
-cat("Datos obtenidos directamente desde NASA.\n")
-cat("Registros descargados:", numero_registros, "\n")
-cat("Copia guardada en:", archivo_salida, "\n")
+cat("Registros descargados:", nrow(exoplanetas_original), "\n")
+cat("Variables descargadas:", ncol(exoplanetas_original), "\n")
+cat("Archivo guardado en:", archivo_salida, "\n")
 cat("========================================\n")

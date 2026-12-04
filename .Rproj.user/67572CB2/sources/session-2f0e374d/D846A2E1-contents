@@ -2,8 +2,7 @@
 # ============================================================
 # PROYECTO FINAL: RELACION MASA-RADIO DE EXOPLANETAS
 # Archivo: 02_limpieza.R
-# Descripcion: Limpieza y validacion de los datos
-# Fuente: NASA Exoplanet Archive - PSCompPars
+# Descripcion: Limpieza y revision de incertidumbres
 # ============================================================
 
 
@@ -27,7 +26,7 @@ archivo_salida <- file.path(
 
 if (!file.exists(archivo_entrada)) {
   stop(
-    "ERROR: No se encontro el archivo exoplanetas_original.csv. ",
+    "ERROR: No se encontro exoplanetas_original.csv. ",
     "Ejecuta primero 01_obtencion.R."
   )
 }
@@ -70,7 +69,13 @@ columnas_necesarias <- c(
   "hostname",
   "pl_rade",
   "pl_bmasse",
-  "pl_bmassprov"
+  "pl_bmassprov",
+  "pl_radeerr1",
+  "pl_radeerr2",
+  "pl_bmasseerr1",
+  "pl_bmasseerr2",
+  "pl_radelim",
+  "pl_bmasselim"
 )
 
 columnas_faltantes <- setdiff(
@@ -88,7 +93,7 @@ if (length(columnas_faltantes) > 0) {
 }
 
 
-# 5. REVISION DE DATOS FALTANTES -------------------------------
+# 5. REVISION DE VALORES FALTANTES -----------------------------
 
 cat("\n----------------------------------------\n")
 cat("VALORES FALTANTES POR VARIABLE\n")
@@ -108,44 +113,19 @@ print(faltantes)
 
 # 6. ELIMINACION DE REGISTROS DUPLICADOS ----------------------
 
-registros_antes_duplicados <- nrow(exoplanetas)
+registros_originales <- nrow(exoplanetas)
 
 exoplanetas <- exoplanetas |>
   distinct()
 
-registros_duplicados <- registros_antes_duplicados -
+registros_duplicados <- registros_originales -
   nrow(exoplanetas)
 
 cat("\nRegistros duplicados eliminados:",
     registros_duplicados, "\n")
 
 
-# 7. REVISION DE MASA Y RADIO ---------------------------------
-
-cat("\n----------------------------------------\n")
-cat("REVISION DE MASA Y RADIO\n")
-cat("----------------------------------------\n")
-
-cat("Registros sin masa:",
-    sum(is.na(exoplanetas$pl_bmasse)), "\n")
-
-cat("Registros sin radio:",
-    sum(is.na(exoplanetas$pl_rade)), "\n")
-
-cat("Registros con masa no positiva:",
-    sum(
-      !is.na(exoplanetas$pl_bmasse) &
-        exoplanetas$pl_bmasse <= 0
-    ), "\n")
-
-cat("Registros con radio no positivo:",
-    sum(
-      !is.na(exoplanetas$pl_rade) &
-        exoplanetas$pl_rade <= 0
-    ), "\n")
-
-
-# 8. FILTRADO DE OBSERVACIONES -------------------------------
+# 7. FILTRADO DE MASA Y RADIO ----------------------------------
 
 registros_antes_filtro <- nrow(exoplanetas)
 
@@ -153,6 +133,8 @@ exoplanetas_limpios <- exoplanetas |>
   filter(
     !is.na(pl_bmasse),
     !is.na(pl_rade),
+    is.finite(pl_bmasse),
+    is.finite(pl_rade),
     pl_bmasse > 0,
     pl_rade > 0
   )
@@ -160,37 +142,180 @@ exoplanetas_limpios <- exoplanetas |>
 registros_eliminados <- registros_antes_filtro -
   nrow(exoplanetas_limpios)
 
+cat("\nRegistros eliminados por masa o radio:",
+    registros_eliminados, "\n")
 
-# 9. RESUMEN DEL PROCESO ---------------------------------------
+cat("Registros con masa y radio validos:",
+    nrow(exoplanetas_limpios), "\n")
+
+
+# 8. CALCULO DE INCERTIDUMBRES RELATIVAS -----------------------
+
+# Para el calculo se utiliza el mayor valor absoluto
+# entre la incertidumbre positiva y negativa.
+
+# La incertidumbre relativa se calcula solamente cuando
+# ambas mediciones de error estan disponibles.
+
+exoplanetas_limpios <- exoplanetas_limpios |>
+  mutate(
+    
+    # Incertidumbre relativa de masa
+    incertidumbre_masa = if_else(
+      !is.na(pl_bmasseerr1) &
+        !is.na(pl_bmasseerr2),
+      pmax(
+        abs(pl_bmasseerr1),
+        abs(pl_bmasseerr2)
+      ) / pl_bmasse,
+      NA_real_
+    ),
+    
+    # Incertidumbre relativa de radio
+    incertidumbre_radio = if_else(
+      !is.na(pl_radeerr1) &
+        !is.na(pl_radeerr2),
+      pmax(
+        abs(pl_radeerr1),
+        abs(pl_radeerr2)
+      ) / pl_rade,
+      NA_real_
+    ),
+    
+    # Verificar disponibilidad de las cuatro incertidumbres
+    incertidumbres_completas =
+      !is.na(pl_bmasseerr1) &
+      !is.na(pl_bmasseerr2) &
+      !is.na(pl_radeerr1) &
+      !is.na(pl_radeerr2),
+    
+    # Clasificar disponibilidad
+    estado_incertidumbre = case_when(
+      incertidumbres_completas ~ "COMPLETA",
+      
+      (
+        !is.na(pl_bmasseerr1) |
+          !is.na(pl_bmasseerr2) |
+          !is.na(pl_radeerr1) |
+          !is.na(pl_radeerr2)
+      ) ~ "INCOMPLETA",
+      
+      TRUE ~ "NO REPORTADA"
+    )
+  )
+
+
+# 9. CLASIFICACION DE ALTA INCERTIDUMBRE -----------------------
+
+# Umbral operativo del proyecto:
+# Se considera alta incertidumbre cuando el error
+# relativo maximo supera el 50 % en masa o radio.
+
+umbral_incertidumbre <- 0.50
+
+exoplanetas_limpios <- exoplanetas_limpios |>
+  mutate(
+    
+    alta_incertidumbre = case_when(
+      
+      !incertidumbres_completas ~ NA,
+      
+      incertidumbre_masa > umbral_incertidumbre |
+        incertidumbre_radio > umbral_incertidumbre ~ TRUE,
+      
+      TRUE ~ FALSE
+    ),
+    
+    clasificacion_incertidumbre = case_when(
+      !incertidumbres_completas ~
+        "NO EVALUABLE",
+      
+      alta_incertidumbre ~
+        "ALTA INCERTIDUMBRE",
+      
+      TRUE ~
+        "INCERTIDUMBRE NO ALTA"
+    )
+  )
+
+
+# 10. RESUMEN DE INCERTIDUMBRES -------------------------------
+
+cat("\n========================================\n")
+cat("RESUMEN DE INCERTIDUMBRES\n")
+cat("========================================\n")
+
+cat("\nDisponibilidad de incertidumbres:\n")
+
+print(
+  exoplanetas_limpios |>
+    count(estado_incertidumbre)
+)
+
+cat("\nClasificacion de incertidumbres:\n")
+
+print(
+  exoplanetas_limpios |>
+    count(clasificacion_incertidumbre)
+)
+
+cat("\nResumen de incertidumbre relativa de masa:\n")
+print(
+  summary(exoplanetas_limpios$incertidumbre_masa)
+)
+
+cat("\nResumen de incertidumbre relativa de radio:\n")
+print(
+  summary(exoplanetas_limpios$incertidumbre_radio)
+)
+
+
+# 11. REVISION DE INDICADORES DE LIMITES ----------------------
+
+cat("\n----------------------------------------\n")
+cat("INDICADORES DE LIMITES DE MEDICION\n")
+cat("----------------------------------------\n")
+
+cat("Valores de pl_bmasselim:\n")
+print(table(
+  exoplanetas_limpios$pl_bmasselim,
+  useNA = "ifany"
+))
+
+cat("\nValores de pl_radelim:\n")
+print(table(
+  exoplanetas_limpios$pl_radelim,
+  useNA = "ifany"
+))
+
+# Se conservan estos indicadores sin interpretarlos
+# como mediciones simetricas o detecciones exactas.
+
+
+# 12. RESUMEN GENERAL DE LIMPIEZA ------------------------------
 
 cat("\n========================================\n")
 cat("RESUMEN DE LIMPIEZA\n")
 cat("========================================\n")
 
-cat("Registros originales:",
-    registros_antes_duplicados, "\n")
-
-cat("Duplicados eliminados:",
-    registros_duplicados, "\n")
-
-cat("Registros antes del filtrado:",
-    registros_antes_filtro, "\n")
-
+cat("Registros originales:", registros_originales, "\n")
+cat("Duplicados eliminados:", registros_duplicados, "\n")
 cat("Registros eliminados por masa o radio:",
     registros_eliminados, "\n")
+cat("Registros finales:", nrow(exoplanetas_limpios), "\n")
 
-cat("Registros finales:",
-    nrow(exoplanetas_limpios), "\n")
+cat(
+  "Porcentaje conservado:",
+  round(
+    nrow(exoplanetas_limpios) /
+      registros_originales * 100,
+    2
+  ),
+  "%\n"
+)
 
-cat("Porcentaje conservado:",
-    round(
-      nrow(exoplanetas_limpios) /
-        registros_antes_duplicados * 100,
-      2
-    ), "%\n")
 
-
-# 10. COMPROBACION FINAL ---------------------------------------
+# 13. COMPROBACION FINAL ---------------------------------------
 
 cat("\n----------------------------------------\n")
 cat("COMPROBACION DEL CONJUNTO LIMPIO\n")
@@ -218,11 +343,19 @@ print(
 )
 
 
-# 11. GUARDAR DATOS LIMPIOS ------------------------------------
+# 14. GUARDAR RESULTADOS ---------------------------------------
 
 write_csv(
   exoplanetas_limpios,
   archivo_salida
+)
+
+write_csv(
+  faltantes,
+  file.path(
+    directorio_resultados,
+    "faltantes_datos.csv"
+  )
 )
 
 cat("\n========================================\n")

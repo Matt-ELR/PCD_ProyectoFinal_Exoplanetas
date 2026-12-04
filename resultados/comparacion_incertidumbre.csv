@@ -1,0 +1,3 @@
+escenario,RMSE,MAE,observaciones
+A: Todas las mediciones puntuales,4.020765305019289,2.2991961650538077,1453
+B: Incertidumbre no alta,3.701665174293611,2.035121374067634,1453
